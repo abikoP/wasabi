@@ -2,128 +2,71 @@
 #![no_main]
 #![feature(offset_of)]
 
-use core::arch::asm;
-use core::mem::offset_of;
-use core::mem::size_of;
+// use core::arch::asm;
+// use core::mem::offset_of;
+// use core::mem::size_of;
 use core::panic::PanicInfo;
-use core::ptr::null_mut;
-use core::fmt;
+// use core::ptr::null_mut;
+// use core::fmt;
 use core::fmt::Write;
 use core::writeln;
-use wasabi::graphics::draw_str_fg;
+use wasabi::error;
+// use wasabi::graphics::draw_str_fg;
 use wasabi::graphics::draw_test_patern;
 use wasabi::graphics::fill_rect;
 use wasabi::graphics::Bitmap;
-use wasabi::result::Result;
-
-use wasabi::uefi::exit_from_efi_boot_services;
+use wasabi::info;
+use wasabi::init::init_basic_runtime;
+use wasabi::init::init_paging;
+use wasabi::print::hexdump;
+// use wasabi::print;
+use wasabi::println;
+use wasabi::qemu::exit_qemu;
+use wasabi::qemu::QemuExitCode;
+// use wasabi::serial::SerialPort;
+// use wasabi::result::Result;
+// use wasabi::uefi::exit_from_efi_boot_services;
 use wasabi::uefi::init_vram;
+use wasabi::uefi::locate_loaded_image_protocol;
 use wasabi::uefi::EfiHandle;
 use wasabi::uefi::EfiMemoryType;
-use wasabi::uefi::EfiSyatemTable;
-use wasabi::uefi::MemoryMapHolder;
+use wasabi::uefi::EfiSystemTable;
+// use wasabi::uefi::MemoryMapHolder;
 use wasabi::uefi::VramTextWriter;
+use wasabi::warn;
+use wasabi::x86::flush_tlb;
+use wasabi::x86::hlt;
+use wasabi::x86::init_exceptions;
+use wasabi::x86::read_cr3;
+use wasabi::x86::trigger_debug_interrupt;
+use wasabi::x86::PageAttr;
+// pub fn hlt() {
+//     unsafe { asm!("hlt") }
+// }
 
-pub fn hlt() {
-    unsafe { asm!("hlt") }
-}
 
 #[no_mangle]
 // fn efi_main(_image_handle: EfiHandle, efi_system_table: &EfiSyatemTable) {
-fn efi_main(image_handle: EfiHandle, efi_system_table: &EfiSyatemTable) {
-    // let efi_grafics_output_protocol = locate_graphic_protocol(efi_system_table).unwrap();
-    // let vram_addr = efi_grafics_output_protocol.mode.frame_buffer_base;
-    // let vram_byte_size = efi_grafics_output_protocol.mode.frame_buffer_size;
-    // let vram = unsafe {
-    //     slice::from_raw_parts_mut(vram_addr as *mut u32, vram_byte_size / size_of::<u32>())
-    // };
-    // for e in vram {
-    //     *e = 0xffffff;
-    // }
+fn efi_main(image_handle: EfiHandle, efi_system_table: &EfiSystemTable) {
+    println!("Booting WasabiOS...\n");
+    println!("Image_handle: {:#018X}\n", image_handle);
+    println!("efi_system-table: {:#p}\n", efi_system_table);
+    let loaded_image_protocol = 
+        locate_loaded_image_protocol(image_handle, efi_system_table)
+            .expect("Failed to locate LoadedImageProtocol");
+    println!("image_base: {:#018x}", loaded_image_protocol.image_base);
+    println!("image_size: {:#018x}", loaded_image_protocol.image_size);
+    info!("info");
+    warn!("warn");
+    error!("error");
+    hexdump(efi_system_table);
     let mut vram = init_vram(efi_system_table).expect("init_vram failed");
-    // for y in 0..vram.height {
-    //     for x in 0..vram.width {
-    //         if let Some(pixel) = vram.pixel_at_mut(x,y) {
-    //             *pixel = 0x000000;
-    //         }
-    //     }
-    // }
-    // for y in 0..vram.height / 2 {
-    //     for x in 0..vram.width / 2 {
-    //         if let Some(pixel) = vram.pixel_at_mut(x, y) {
-    //             *pixel = 0xff0000
-    //         }
-    //     }
-    // }
     let vw = vram.width();
     let vh = vram.height();
-    // print!("{}", vw);
     fill_rect(&mut vram, 0x000000, 0, 0, vw, vh).expect("fill_rect failed");
-    // fill_rect(&mut vram, 0xff0000, 32, 32, 32, 32).expect("fill_rect failed");
-    // fill_rect(&mut vram, 0x00ff00, 64, 64, 64, 64).expect("fill_rect failed");
-    // fill_rect(&mut vram, 0x0000ff, 128, 128, 128, 128).expect("fill_rect failed");
-
-    // for i in 0..256 {
-    //     let _ = draw_point(&mut vram, 0x010101 * i as u32, i ,i);
-    // }
-
-    // let grid_size: i64 = 32;
-    // let rect_size: i64 = grid_size * 8;
-    // for i in (0..=rect_size).step_by(grid_size as usize) {
-    //     let _ = draw_line(&mut vram, 0xff0000, 0, i, rect_size, i);
-    //     let _ = draw_line(&mut vram, 0xff0000, i, 0, i, rect_size);
-    // }
-    // let cx = rect_size / 2;
-    // let cy = rect_size / 2;
-    // for i in (0..=rect_size).step_by(grid_size as usize) {
-    //     let _ = draw_line(&mut vram, 0xffff00, cx, cy, 0, i);
-    //     let _ = draw_line(&mut vram, 0x00ffff, cx, cy, i, 0);
-    //     let _ = draw_line(&mut vram, 0xff00ff, cx, cy, rect_size, i);
-    //     let _ = draw_line(&mut vram, 0xffffff, cx, cy, i, rect_size);
-    // }
-
-//     let font_a = "
-// ........
-// ...**...
-// ...**...
-// ...**...
-// ...**...
-// ..*..*..
-// ..*..*..
-// ..*..*..
-// ..*..*..
-// .******.
-// .*....*.
-// .*....*.
-// .*....*.
-// .*....*.
-// ***..***
-// ........
-// ........
-// ";
-
-//     for (y, row) in font_a.trim().split('\n').enumerate() {
-//       for (x, pixel) in row.chars().enumerate() {
-//         let color = match pixel{
-//             '*' => 0xffffff,
-//             _ => continue
-//         };
-//         let _ = draw_point(&mut vram, color, x as i64, y as i64);
-//       }
-//     }
-
-    // for (i, c) in "ABCDEF".chars().enumerate() {
-    //     drow_font_fg(&mut vram, i as i64 * 16 + 256, i as i64 * 16, 0xffffff, c)
-    // }
-    // draw_str_fg(&mut vram, 256, 256, 0xffffff,"Hello world!");
     draw_test_patern(&mut vram);
     let mut w = VramTextWriter::new(&mut vram);
-    for i in 0..4 {
-        writeln!(w, "i = {i}").unwrap();
-    }
-    let mut memory_map = MemoryMapHolder::new();
-    let status = efi_system_table.boot_services().get_memory_map(&mut memory_map);
-    writeln!(w, "{status:?}").unwrap();
+    let memory_map = init_basic_runtime(image_handle, efi_system_table);
     let mut total_memory_pages = 0;
     for e in memory_map.iter() {
         if e.memory_type() != EfiMemoryType::CONVENTIONAL_MEMORY {
@@ -132,19 +75,55 @@ fn efi_main(image_handle: EfiHandle, efi_system_table: &EfiSyatemTable) {
         total_memory_pages += e.number_of_pages();
         writeln!(w, "{e:?}").unwrap()
     }
+    // let memory_map = init_basic_runtime(image_handle, efi_system_table);
     let total_memory_size_mib = total_memory_pages * 4096 / 1024 / 1024;
     writeln!(
         w,
         "Total: {total_memory_pages} pages = {total_memory_size_mib} MiB"
     ).unwrap();
 
-    exit_from_efi_boot_services (
-        image_handle,
-        efi_system_table,
-        &mut memory_map
-    );
     writeln!(w, "Hello, Non-UEFI world").unwrap();
     
+    let cr3 = wasabi::x86::read_cr3();
+    println!("cr3 = {cr3:#p}");
+    // hexdump(unsafe {&*cr3});
+    let t = Some(unsafe {&*cr3});
+    println!("({t:?})");
+    let t = t.and_then(|t| t.next_level(0));
+    println!("({t:?})");
+    let t = t.and_then(|t| t.next_level(0));
+    println!("({t:?})");
+    let t = t.and_then(|t| t.next_level(0));
+    println!("({t:?})");
+
+    let (_gdt, _idt) = init_exceptions();
+    info!("Exception initialized!");
+    trigger_debug_interrupt();
+    info!("Execution continued!");
+    init_paging(&memory_map);
+    info!("Now we are using our own page tables");
+
+    // info!("Reading from memory address 0...");
+
+    // #[allow(clippy::zero_ptr)]
+    // #[allow(deref_nullptr)]
+    // let value_at_zero = unsafe{ *(0 as *const u8) };
+    // info!("value_at_zero = {value_at_zero}");
+    
+    // Unmap page 0 to detect null ptr dereference
+    let page_table = read_cr3();
+    unsafe {
+        (*page_table)
+            .create_mapping(0, 4096, 0, PageAttr::NotPresent)
+            .expect("Failed to unmap page 0");
+    }
+    flush_tlb();
+
+    // info!("Reading from memory address 0...(again)");
+    // #[allow(clippy::zero_ptr)]
+    // #[allow(deref_nullptr)]
+    // let value_at_zero = unsafe{ *(0 as *const u8) };
+    // info!("value_at_zero = {value_at_zero}");
 
     loop {
         hlt()
@@ -154,8 +133,10 @@ fn efi_main(image_handle: EfiHandle, efi_system_table: &EfiSyatemTable) {
 // use core::{mem::offset_of, panic::PanicInfo};
 
 #[panic_handler]
-fn panic(_info: &PanicInfo) -> ! {
-    loop {
-        hlt()
-    }
+fn panic(info: &PanicInfo) -> ! {
+    // loop {
+    //     hlt()
+    // }
+    error!("PANIC: {info:?}");
+    exit_qemu(QemuExitCode::Fail);
 }
